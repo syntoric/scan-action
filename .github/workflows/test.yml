@@ -1,0 +1,25 @@
+name: Test
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The insecure sample fails
+        id: insecure
+        continue-on-error: true
+        uses: ./
+        with: { upload: "false" }
+      - name: Check that it failed
+        if: steps.insecure.outcome != 'failure'
+        run: echo "::error::the insecure sample passed" && exit 1
+      - run: git rm -rq samples/insecure
+      - name: Without it the scan passes
+        uses: ./
+        with: { upload: "false" }

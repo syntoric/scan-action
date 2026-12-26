@@ -1,0 +1,63 @@
+name: Syntoric scan
+description: Fail a build on secrets, vulnerable packages, unsafe code or infrastructure, or a vulnerable container image.
+branding: { icon: shield, color: blue }
+inputs:
+  scan:
+    description: "code, or image"
+    default: code
+  image:
+    description: The image scan's image, saved image file or registry reference
+    default: ""
+  fail-on:
+    description: "Lowest severity that fails: critical, high, medium or low"
+    default: high
+  ignore-unfixed:
+    description: "Image scan: leave out vulnerabilities without a published fix"
+    default: "false"
+  sarif:
+    description: "Image scan: also write a SARIF report to this file"
+    default: ""
+  upload:
+    description: "Code scan: send the result to Code Security"
+    default: "true"
+  api-key:
+    description: "A service account key, from a secret. Needed for an image scan and to upload a code scan"
+    default: ""
+  project:
+    description: "The Syntoric project's id. Needed with the key"
+    default: ""
+  api-url:
+    description: The Syntoric API
+    default: https://api.syntoric.com
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SYNTORIC_API_KEY: ${{ inputs.api-key }}
+        SYNTORIC_PROJECT: ${{ inputs.project }}
+        SYNTORIC_API_URL: ${{ inputs.api-url }}
+        SCAN: ${{ inputs.scan }}
+        IMAGE: ${{ inputs.image }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        IGNORE_UNFIXED: ${{ inputs.ignore-unfixed }}
+        SARIF: ${{ inputs.sarif }}
+        UPLOAD: ${{ inputs.upload }}
+      run: |
+        set -euo pipefail
+        SYNTORIC_INSTALL_DIR="$(mktemp -d)"
+        export SYNTORIC_INSTALL_DIR PATH="$SYNTORIC_INSTALL_DIR:$PATH"
+        curl -fsSL "${SYNTORIC_API_URL%/}/cli/install.sh" | sh
+        case "$SCAN" in
+          code)
+            set -- --fail-on "$FAIL_ON"
+            if [ "$UPLOAD" = true ]; then set -- "$@" --upload; fi
+            syntoric code scan "$@" ;;
+          image)
+            if [ -z "$IMAGE" ]; then echo "::error::name the image to scan in the image input"; exit 1; fi
+            set -- --fail-on "$FAIL_ON"
+            if [ "$IGNORE_UNFIXED" = true ]; then set -- "$@" --ignore-unfixed; fi
+            if [ -n "$SARIF" ]; then set -- "$@" --format sarif --out "$SARIF"; fi
+            syntoric image scan "$@" "$IMAGE" ;;
+          *) echo "::error::scan must be code or image"; exit 1 ;;
+        esac
